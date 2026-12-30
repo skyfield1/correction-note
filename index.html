@@ -1587,7 +1587,14 @@
             <div class="flex-1 min-w-0">
               <span>${escapeHtml(it.questionText || "").replace(/\n/g, "<br>")}</span>
               <span class="font-semibold text-[8.5pt] ml-1">[${it.points || 3}점]</span>
-              ${it.latex ? `<div class="my-2 text-center">$$${escapeHtml(it.latex)}$$</div>` : ""}
+              ${(() => {
+                const lx = (it.latex || "").trim();
+                if (!lx) return "";
+                const qText = (it.questionText || "").replace(/\s+/g, "");
+                const normLx = lx.replace(/\s+/g, "");
+                if (qText.includes(normLx)) return "";
+                return `<div class="my-2 text-center">$$${escapeHtml(lx)}$$</div>`;
+              })()}
               ${imgHtml}
               ${choicesHtml}
               ${attachImgBtnHtml}
