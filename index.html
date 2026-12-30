@@ -1300,9 +1300,9 @@
 
         // 503(혼잡)/429(한도)/404(미지원) 발생 시 예비 모델로 자동 재시도
         const candidateModels = [
-          "gemini-3.5-flash-lite",
-          "gemini-2.5-flash",
-          "gemini-2.0-flash"
+  "gemini-4-hydrogen",      // 1순위: 최신 Gemini 4 (무료 티어 지원, 멀티모달 우수)
+  "gemini-3.8-flash",       // 2순위: 안정적인 고성능 Flash 모델
+  "gemini-3.5-flash-lite"   // 3순위: 저지연·고속 경량 모델
         ];
         let data = null;
         let usedModel = "";
