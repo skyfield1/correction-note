@@ -812,7 +812,7 @@
       let s = String(formula || "");
       // 이중 백슬래시가 섞여 들어온 경우 단일 백슬래시로 정리
       s = s.replace(/\\\\([a-zA-Z]+)/g, "\\$1");
-      // \lim, \sum, \int, \prod, igcup, igcap, \max, \min 등 위/아래 첨자 강제 정렬 (\displaystyle 효과)
+      // \lim, \sum, \int, \prod,  igcup,  igcap, \max, \min 등 위/아래 첨자 강제 정렬 (\displaystyle 효과)
       if (/\\(lim|limsup|liminf|sum|prod|int|iint|oint|frac|dfrac|binom|bigcup|bigcap)/.test(s) && !s.includes("\\displaystyle")) {
         s = "\\displaystyle " + s;
       }
@@ -996,9 +996,16 @@
               <span class="text-[11px] text-zinc-400 whitespace-nowrap">[${it.points || 3}점] · ${dateStr}</span>
             </div>
 
-            <div class="text-sm text-zinc-900 leading-relaxed line-clamp-3 math-render">
-              ${escapeHtml(it.questionText || "(이미지 전용 문제)")}
-            </div>
+            ${it.questionText ? `
+              <div class="text-sm text-zinc-900 leading-relaxed line-clamp-3 math-render">
+                ${escapeHtml(it.questionText)}
+              </div>
+            ` : ""}
+            ${it.imageUrl ? `
+              <div class="rounded-lg overflow-hidden border border-zinc-200 bg-zinc-50 p-1.5 flex items-center justify-center">
+                <img src="${escapeHtml(it.imageUrl)}" alt="문제 이미지" class="max-h-48 w-auto mx-auto rounded object-contain" />
+              </div>
+            ` : (!it.questionText ? `<div class="text-sm text-zinc-400">(내용 없음)</div>` : "")}
 
             ${it.wrongMemo ? `<p class="text-xs text-zinc-500 bg-zinc-50 border border-zinc-100 rounded-lg px-2.5 py-1.5">메모: ${escapeHtml(it.wrongMemo)}</p>` : ""}
 
