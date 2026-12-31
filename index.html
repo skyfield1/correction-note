@@ -22,6 +22,9 @@
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 
+  <!-- html2pdf.js (모바일·패드·웹앱에서 버튼으로 바로 PDF 파일 다운로드) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+
   <style>
     :root {
       --bg-page: #f8f9fa;
@@ -271,8 +274,8 @@
             <span id="stat-total" class="ml-1.5 font-semibold text-zinc-900">0</span>
           </div>
           <div>
-            <span class="text-zinc-500">복습 완료</span>
-            <span id="stat-reviewed" class="ml-1.5 font-semibold text-emerald-700">0</span>
+            <span class="text-zinc-500">총 누적 회독</span>
+            <span id="stat-reviewed" class="ml-1.5 font-semibold text-emerald-700">0회</span>
           </div>
           <div>
             <span class="text-zinc-500">선택됨</span>
@@ -303,9 +306,9 @@
             <option value="발문 해석 오류">발문 해석 오류</option>
           </select>
           <select id="filter-reviewed" class="w-full px-3 py-2 text-sm border border-zinc-200 rounded-lg bg-white focus:outline-none focus:border-zinc-400">
-            <option value="">복습 상태 전체</option>
-            <option value="unreviewed">미완료</option>
-            <option value="reviewed">복습 완료</option>
+            <option value="">회독 상태 전체</option>
+            <option value="unreviewed">0회독 (미회독)</option>
+            <option value="reviewed">1회독 이상</option>
           </select>
         </div>
 
@@ -316,6 +319,9 @@
             </button>
             <button id="btn-clear-selection" class="px-3 py-1.5 text-xs font-medium rounded-lg border border-zinc-200 hover:bg-zinc-50 text-zinc-700">
               선택 해제
+            </button>
+            <button id="btn-bulk-delete" class="px-3 py-1.5 text-xs font-medium rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 transition-colors">
+              선택 문제 일괄 삭제
             </button>
           </div>
           <div class="flex items-center gap-2">
@@ -363,9 +369,9 @@
       <div id="panel-image-input" class="bg-white border border-zinc-200 rounded-xl p-5">
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <div class="space-y-3">
-            <div class="flex items-center justify-between">
-              <label class="text-sm font-medium text-zinc-900">원본 이미지 & 보정</label>
-              <div class="flex items-center gap-1.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <label class="text-sm font-medium text-zinc-900">원본 이미지 & 자동 스캔 보정</label>
+              <div class="flex flex-wrap items-center gap-1.5">
                 <button type="button" id="btn-rotate-left" class="px-2.5 py-1 text-xs border border-zinc-200 rounded-md hover:bg-zinc-50">↺ 90°</button>
                 <button type="button" id="btn-rotate-right" class="px-2.5 py-1 text-xs border border-zinc-200 rounded-md hover:bg-zinc-50">↻ 90°</button>
                 <button type="button" id="btn-crop-toggle" class="px-2.5 py-1 text-xs border border-zinc-200 rounded-md hover:bg-zinc-50">여백 크롭(10%)</button>
@@ -373,14 +379,74 @@
               </div>
             </div>
 
-            <div id="dropzone" class="relative border-2 border-dashed border-zinc-300 rounded-xl p-6 text-center hover:border-zinc-500 transition-colors cursor-pointer bg-zinc-50/60">
+            <div id="dropzone" class="relative border-2 border-dashed border-zinc-300 rounded-xl p-5 text-center hover:border-zinc-500 transition-colors cursor-pointer bg-zinc-50/60">
               <input id="image-file-input" type="file" accept="image/*" class="hidden" />
               <p class="text-sm font-medium text-zinc-700">클릭하거나 이미지를 여기에 드래그하세요</p>
-              <p class="text-xs text-zinc-500 mt-1">모바일에서는 카메라 촬영을 선택할 수 있습니다 (PNG, JPG)</p>
+              <p class="text-xs text-zinc-500 mt-1">사진을 올리면 <strong>자동 밝기 개선 + 글씨 선명화 필터</strong>가 즉시 적용됩니다</p>
             </div>
 
-            <div id="canvas-preview-wrap" class="hidden border border-zinc-200 rounded-xl overflow-hidden bg-zinc-100 flex items-center justify-center p-2">
-              <canvas id="image-canvas" class="max-w-full max-h-80 rounded-lg bg-white shadow-sm"></canvas>
+            <div id="canvas-preview-wrap" class="hidden space-y-3">
+              <div class="border border-zinc-200 rounded-xl overflow-hidden bg-zinc-100 flex items-center justify-center p-2">
+                <canvas id="image-canvas" class="max-w-full max-h-80 rounded-lg bg-white shadow-sm"></canvas>
+              </div>
+
+              <!-- 이미지 편집 패널: 밝기, 글씨 선명화 필터, 상/하/좌/우 자르기 -->
+              <div class="bg-zinc-50 border border-zinc-200 rounded-xl p-3 space-y-3 text-xs">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="flex flex-wrap items-center gap-3">
+                    <label class="inline-flex items-center gap-1.5 font-medium text-zinc-800 cursor-pointer select-none">
+                      <input id="img-sharp-toggle" type="checkbox" checked class="rounded border-zinc-300 text-zinc-900 focus:ring-zinc-900" />
+                      <span>글씨 선명화 필터</span>
+                    </label>
+                    <label class="inline-flex items-center gap-1.5 font-medium text-zinc-800 cursor-pointer select-none">
+                      <input id="img-bw-scan-toggle" type="checkbox" class="rounded border-zinc-300 text-zinc-900 focus:ring-zinc-900" />
+                      <span>흑백 스캔 모드</span>
+                    </label>
+                  </div>
+                  <button type="button" id="btn-img-reset-edit" class="px-2 py-0.5 text-[11px] border border-zinc-300 bg-white rounded hover:bg-zinc-100 text-zinc-600">
+                    기본값 복원
+                  </button>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <label class="space-y-1">
+                    <div class="flex justify-between text-zinc-600">
+                      <span>명도 (밝기)</span>
+                      <span id="img-brightness-val" class="font-medium text-zinc-900">125%</span>
+                    </div>
+                    <input id="img-brightness" type="range" min="80" max="180" value="125" class="w-full accent-zinc-900" />
+                  </label>
+                  <label class="space-y-1">
+                    <div class="flex justify-between text-zinc-600">
+                      <span>대비 (글씨 또렷함)</span>
+                      <span id="img-contrast-val" class="font-medium text-zinc-900">135%</span>
+                    </div>
+                    <input id="img-contrast" type="range" min="80" max="200" value="135" class="w-full accent-zinc-900" />
+                  </label>
+                </div>
+
+                <div class="pt-2 border-t border-zinc-200">
+                  <div class="text-[11px] font-medium text-zinc-600 mb-1.5">자르기 (상 / 하 / 좌 / 우 여백 제거 %)</div>
+                  <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    <label class="space-y-0.5">
+                      <span class="text-[11px] text-zinc-500">상단 <b id="crop-top-val">0%</b></span>
+                      <input id="crop-top" type="range" min="0" max="40" value="0" class="w-full accent-zinc-900" />
+                    </label>
+                    <label class="space-y-0.5">
+                      <span class="text-[11px] text-zinc-500">하단 <b id="crop-bottom-val">0%</b></span>
+                      <input id="crop-bottom" type="range" min="0" max="40" value="0" class="w-full accent-zinc-900" />
+                    </label>
+                    <label class="space-y-0.5">
+                      <span class="text-[11px] text-zinc-500">좌측 <b id="crop-left-val">0%</b></span>
+                      <input id="crop-left" type="range" min="0" max="40" value="0" class="w-full accent-zinc-900" />
+                    </label>
+                    <label class="space-y-0.5">
+                      <span class="text-[11px] text-zinc-500">우측 <b id="crop-right-val">0%</b></span>
+                      <input id="crop-right" type="range" min="0" max="40" value="0" class="w-full accent-zinc-900" />
+                    </label>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -423,6 +489,7 @@
       <!-- 검수 및 수식 미리보기 폼 -->
       <form id="question-form" class="bg-white border border-zinc-200 rounded-xl p-5 space-y-5">
         <input type="hidden" id="field-id" />
+        <input type="hidden" id="field-has-diagram" value="false" />
         <div class="flex items-center justify-between border-b border-zinc-100 pb-3">
           <h3 class="text-base font-semibold text-zinc-900">문제 상세 검수 및 수정</h3>
           <span class="text-xs text-zinc-500">저장 전 수식 미리보기를 확인하세요</span>
@@ -530,9 +597,15 @@
             <h2 class="text-xl font-semibold tracking-tight text-zinc-900">평가원식 시험지 PDF 생성</h2>
             <p class="text-xs text-zinc-500 mt-1">보관함에서 선택한 문제들이 실제 수능·평가원 2단 레이아웃으로 배치됩니다.</p>
           </div>
-          <button id="btn-print-exam" class="px-5 py-2.5 rounded-lg bg-zinc-900 text-white text-sm font-medium hover:bg-zinc-800 transition-colors flex items-center justify-center gap-2">
-            <span>시험지 인쇄 / PDF 저장</span>
-          </button>
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="btn-download-pdf" type="button" class="px-4 py-2.5 rounded-lg bg-zinc-900 text-white text-sm font-medium hover:bg-zinc-800 transition-colors flex items-center justify-center gap-2">
+              <span id="pdf-btn-spinner" class="hidden w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin"></span>
+              <span>PDF 파일 바로 저장</span>
+            </button>
+            <button id="btn-print-exam" type="button" class="px-4 py-2.5 rounded-lg border border-zinc-300 bg-white text-zinc-800 text-sm font-medium hover:bg-zinc-50 transition-colors flex items-center justify-center gap-2">
+              <span>인쇄 창 열기</span>
+            </button>
+          </div>
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -556,6 +629,10 @@
             <label class="inline-flex items-center gap-2 text-xs font-medium text-zinc-700 cursor-pointer">
               <input id="exam-include-images" type="checkbox" checked class="rounded border-zinc-300 text-zinc-900 focus:ring-zinc-900" />
               <span>원본 사진 표시</span>
+            </label>
+            <label class="inline-flex items-center gap-2 text-xs font-medium text-emerald-700 cursor-pointer">
+              <input id="exam-add-round" type="checkbox" checked class="rounded border-emerald-300 text-emerald-600 focus:ring-emerald-600" />
+              <span>PDF 생성 시 회독 1회 추가</span>
             </label>
           </div>
         </div>
@@ -599,6 +676,10 @@
             <h3 class="text-base font-semibold text-zinc-900">로컬 데이터 백업 / 복원</h3>
             <p class="text-xs text-zinc-500 mt-1">모든 오답 기록을 JSON 파일로 내보내거나 복원할 수 있습니다.</p>
           </div>
+          <label class="inline-flex items-center gap-2 text-xs font-medium text-zinc-700 cursor-pointer select-none">
+            <input id="export-include-essential-images" type="checkbox" checked class="rounded border-zinc-300 text-zinc-900 focus:ring-zinc-900" />
+            <span>필수 사진(그림 포함 문제) 함께 백업하기</span>
+          </label>
           <div class="flex flex-wrap gap-2.5">
             <button id="btn-export-json" class="px-4 py-2 text-sm font-medium rounded-lg bg-zinc-900 text-white hover:bg-zinc-800">
               전체 JSON 내보내기
@@ -758,11 +839,16 @@
     let items = [];
     let selectedIds = new Set();
 
-    // 이미지 캔버스 편집 상태
+    // 이미지 캔버스 편집 상태 (모든 사진 일괄 밝기 개선 + 글씨 선명화 자동 적용)
     let currentImageObj = null;
     let imgRotation = 0;
     let imgCropEnabled = false;
     let currentImageDataUrl = "";
+    let imgBrightness = 125;
+    let imgContrast = 135;
+    let imgSharpEnabled = true;
+    let imgBwScanEnabled = false;
+    let imgCrop = { top: 0, bottom: 0, left: 0, right: 0 };
 
     // =========================================================================
     // 3. 유틸리티 함수 (토스트, 모달, KaTeX 렌더링)
@@ -808,6 +894,21 @@
     }
 
     // 고등학교 수학(대수, 미적분1, 2) 인라인 수식 자동 보정 (원본 시험지 스타일)
+    // 수식 기호($...$)가 누락된 채로 들어온 LaTeX(\dfrac{13}{2} 등)를 자동으로 $...$로 감싸서 렌더링
+    function wrapBareLatex(text) {
+      let s = String(text || "");
+      // 이미 $...$ 로 감싸진 영역은 보호하고, 바깥쪽 텍스트에 있는 bare LaTeX 명령어만 감싼다
+      const parts = s.split(/(\$\$[\s\S]*?\$\$|\$[^$]+?\$)/g);
+      return parts.map((part, idx) => {
+        if (idx % 2 === 1) return part; // 이미 $...$ 안쪽
+        // \dfrac{a}{b}, rac{a}{b}, \sqrt{a} 등 중괄호 포함 패턴
+        let p = part.replace(/\\(?:dfrac|frac)\s*\{[^{}]*\}\s*\{[^{}]*\}/g, m => `$${m}$`);
+        p = p.replace(/\\sqrt(?:\[[^\]]*\])?\s*\{[^{}]*\}/g, m => `$${m}$`);
+        p = p.replace(/\\(?:pi|infty|alpha|beta|gamma|theta|lambda|mu|sigma|le|ge|neq|times|div|cdot|pm)(?![a-zA-Z])/g, m => `$${m}$`);
+        return p;
+      }).join("");
+    }
+
     function normalizeMathLatex(formula) {
       let s = String(formula || "");
       // 이중 백슬래시가 섞여 들어온 경우 단일 백슬래시로 정리
@@ -848,6 +949,13 @@
     function renderMathInElementSafe(el) {
       if (!el || typeof window.renderMathInElement !== "function") return;
       try {
+        const walkerWrap = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false);
+        let nWrap;
+        while ((nWrap = walkerWrap.nextNode())) {
+          if (nWrap.nodeValue && nWrap.nodeValue.includes("\\")) {
+            nWrap.nodeValue = wrapBareLatex(nWrap.nodeValue);
+          }
+        }
         applyDisplayStyleToInlineMath(el);
         window.renderMathInElement(el, {
           delimiters: [
@@ -913,7 +1021,8 @@
 
     function updateStats() {
       document.getElementById("stat-total").textContent = items.length;
-      document.getElementById("stat-reviewed").textContent = items.filter(i => i.reviewed).length;
+      const totalRounds = items.reduce((acc, i) => acc + (typeof i.reviewCount === "number" ? i.reviewCount : (i.reviewed ? 1 : 0)), 0);
+      document.getElementById("stat-reviewed").textContent = `${totalRounds}회`;
       document.getElementById("stat-selected").textContent = selectedIds.size;
       document.getElementById("nav-selected-badge").textContent = selectedIds.size;
     }
@@ -953,8 +1062,9 @@
       let res = items.filter(it => {
         if (subj && it.subject !== subj) return false;
         if (reason && it.wrongReasonTag !== reason) return false;
-        if (rev === "reviewed" && !it.reviewed) return false;
-        if (rev === "unreviewed" && it.reviewed) return false;
+        const rc = typeof it.reviewCount === "number" ? it.reviewCount : (it.reviewed ? 1 : 0);
+        if (rev === "reviewed" && rc < 1) return false;
+        if (rev === "unreviewed" && rc >= 1) return false;
         if (q) {
           const hay = `${it.subject} ${it.unit} ${it.questionText} ${it.wrongMemo} ${it.wrongReasonTag}`.toLowerCase();
           if (!hay.includes(q)) return false;
@@ -1014,8 +1124,8 @@
                 <span class="px-2 py-0.5 text-[11px] font-medium rounded-full bg-amber-50 text-amber-800 border border-amber-200/70">
                   ${escapeHtml(it.wrongReasonTag || "기타")}
                 </span>
-                <button data-toggle-review="${it.id}" class="px-2 py-0.5 text-[11px] font-medium rounded-full border transition-colors ${it.reviewed ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-white text-zinc-500 border-zinc-200 hover:bg-zinc-50"}">
-                  ${it.reviewed ? "✓ 복습 완료" : "복습 미완료"}
+                <button data-toggle-review="${it.id}" title="클릭 시 회독 +1" class="px-2 py-0.5 text-[11px] font-medium rounded-full border transition-colors ${(typeof it.reviewCount === "number" ? it.reviewCount : (it.reviewed ? 1 : 0)) > 0 ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-white text-zinc-500 border-zinc-200 hover:bg-zinc-50"}">
+                  ${(typeof it.reviewCount === "number" ? it.reviewCount : (it.reviewed ? 1 : 0))}회독
                 </button>
               </div>
               <div class="flex items-center gap-1.5">
@@ -1042,9 +1152,12 @@
         btn.addEventListener("click", () => {
           const it = items.find(x => x.id === btn.dataset.toggleReview);
           if (it) {
-            it.reviewed = !it.reviewed;
+            const cur = typeof it.reviewCount === "number" ? it.reviewCount : (it.reviewed ? 1 : 0);
+            it.reviewCount = cur + 1;
+            it.reviewed = it.reviewCount > 0;
             saveItems();
             renderVault();
+            showToast(`회독 수가 ${it.reviewCount}회로 기록되었습니다.`);
           }
         });
       });
@@ -1079,6 +1192,20 @@
     document.getElementById("btn-clear-selection").addEventListener("click", () => {
       selectedIds.clear();
       renderVault();
+    });
+    document.getElementById("btn-bulk-delete").addEventListener("click", () => {
+      if (selectedIds.size === 0) {
+        showToast("먼저 삭제할 문제를 하나 이상 선택하세요.");
+        return;
+      }
+      const count = selectedIds.size;
+      showConfirm("선택 문제 일괄 삭제", `선택한 ${count}개의 오답 문제를 모두 삭제할까요?`, () => {
+        items = items.filter(x => !selectedIds.has(x.id));
+        selectedIds.clear();
+        saveItems();
+        renderVault();
+        showToast(`${count}개의 문제가 일괄 삭제되었습니다.`);
+      });
     });
     document.getElementById("btn-go-exam").addEventListener("click", () => {
       if (selectedIds.size === 0) {
@@ -1138,15 +1265,50 @@
       reader.readAsDataURL(file);
     }
 
+    // 글씨 선명화 필터 (3x3 Unsharp/Sharpen Convolution Kernel)
+    function applySharpenFilter(ctx, width, height) {
+      try {
+        const imgData = ctx.getImageData(0, 0, width, height);
+        const src = imgData.data;
+        const out = ctx.createImageData(width, height);
+        const dst = out.data;
+        // 부드럽고 깔끔한 글씨 선명화 커널
+        const k = [0, -0.5, 0, -0.5, 3, -0.5, 0, -0.5, 0];
+        for (let y = 1; y < height - 1; y++) {
+          for (let x = 1; x < width - 1; x++) {
+            const idx = (y * width + x) * 4;
+            for (let c = 0; c < 3; c++) {
+              let sum = 0;
+              sum += src[((y - 1) * width + x) * 4 + c] * k[1];
+              sum += src[(y * width + (x - 1)) * 4 + c] * k[3];
+              sum += src[(y * width + x) * 4 + c] * k[4];
+              sum += src[(y * width + (x + 1)) * 4 + c] * k[5];
+              sum += src[((y + 1) * width + x) * 4 + c] * k[7];
+              dst[idx + c] = Math.min(255, Math.max(0, sum));
+            }
+            dst[idx + 3] = 255;
+          }
+        }
+        ctx.putImageData(out, 0, 0);
+      } catch (e) {
+        // 모바일 메모리 제한 시 원본 유지
+      }
+    }
+
     function drawImageCanvas() {
       if (!currentImageObj) return;
       const canvas = document.getElementById("image-canvas");
       const ctx = canvas.getContext("2d");
-      const marginRatio = imgCropEnabled ? 0.1 : 0;
-      const sx = currentImageObj.width * marginRatio;
-      const sy = currentImageObj.height * marginRatio;
-      const sw = currentImageObj.width * (1 - marginRatio * 2);
-      const sh = currentImageObj.height * (1 - marginRatio * 2);
+
+      const topR = Math.min(0.45, imgCrop.top / 100);
+      const bottomR = Math.min(0.45, imgCrop.bottom / 100);
+      const leftR = Math.min(0.45, imgCrop.left / 100);
+      const rightR = Math.min(0.45, imgCrop.right / 100);
+
+      const sx = currentImageObj.width * leftR;
+      const sy = currentImageObj.height * topR;
+      const sw = Math.max(10, currentImageObj.width * (1 - leftR - rightR));
+      const sh = Math.max(10, currentImageObj.height * (1 - topR - bottomR));
 
       const rotated = (imgRotation / 90) % 2 !== 0;
       let targetW = rotated ? sh : sw;
@@ -1167,6 +1329,12 @@
       ctx.save();
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
+      // 일괄 밝기 개선 및 대비 강화 필터 적용 (모바일 Safari 폴백을 위해 filter 지원 확인)
+      if ("filter" in ctx) {
+        ctx.filter = imgBwScanEnabled
+          ? `grayscale(100%) brightness(${Math.max(130, imgBrightness)}%) contrast(${Math.max(175, imgContrast)}%)`
+          : `brightness(${imgBrightness}%) contrast(${imgContrast}%)`;
+      }
       ctx.translate(canvas.width / 2, canvas.height / 2);
       ctx.rotate((imgRotation * Math.PI) / 180);
       ctx.drawImage(
@@ -1182,8 +1350,100 @@
       );
       ctx.restore();
 
-      currentImageDataUrl = canvas.toDataURL("image/jpeg", 0.75);
+      // 필터 미지원 환경(일부 구형 iOS)을 위한 픽셀 보정 폴백
+      if (!("filter" in ctx)) {
+        try {
+          const idata = ctx.getImageData(0, 0, canvas.width, canvas.height);
+          const d = idata.data;
+          const bFactor = imgBrightness / 100;
+          const cFactor = (imgContrast - 100) / 100 + 1;
+          for (let i = 0; i < d.length; i += 4) {
+            for (let c = 0; c < 3; c++) {
+              let v = d[i + c] * bFactor;
+              v = (v - 128) * cFactor + 128;
+              d[i + c] = Math.min(255, Math.max(0, v));
+            }
+          }
+          ctx.putImageData(idata, 0, 0);
+        } catch (e) {}
+      }
+
+      if (imgBwScanEnabled) {
+        try {
+          const idata = ctx.getImageData(0, 0, canvas.width, canvas.height);
+          const d = idata.data;
+          for (let i = 0; i < d.length; i += 4) {
+            const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+            // 밝은 종이 영역은 순백색(255)으로 밀고, 어두운 글씨는 진하게 유지
+            const v = lum > 175 ? 255 : Math.max(0, Math.min(255, (lum - 110) * 1.65 + 110));
+            d[i] = d[i + 1] = d[i + 2] = v;
+          }
+          ctx.putImageData(idata, 0, 0);
+        } catch (e) {}
+      }
+
+      if (imgSharpEnabled) {
+        applySharpenFilter(ctx, canvas.width, canvas.height);
+      }
+
+      currentImageDataUrl = canvas.toDataURL("image/jpeg", 0.78);
     }
+
+    // 편집 컨트롤 이벤트 바인딩
+    function syncImageEditUI() {
+      const bEl = document.getElementById("img-brightness");
+      const cEl = document.getElementById("img-contrast");
+      const sEl = document.getElementById("img-sharp-toggle");
+      const bwEl = document.getElementById("img-bw-scan-toggle");
+      if (bEl) { bEl.value = imgBrightness; document.getElementById("img-brightness-val").textContent = `${imgBrightness}%`; }
+      if (cEl) { cEl.value = imgContrast; document.getElementById("img-contrast-val").textContent = `${imgContrast}%`; }
+      if (sEl) sEl.checked = imgSharpEnabled;
+      if (bwEl) bwEl.checked = imgBwScanEnabled;
+      ["top", "bottom", "left", "right"].forEach(k => {
+        const el = document.getElementById(`crop-${k}`);
+        const valEl = document.getElementById(`crop-${k}-val`);
+        if (el) el.value = imgCrop[k];
+        if (valEl) valEl.textContent = `${imgCrop[k]}%`;
+      });
+    }
+
+    document.getElementById("img-brightness").addEventListener("input", e => {
+      imgBrightness = Number(e.target.value);
+      document.getElementById("img-brightness-val").textContent = `${imgBrightness}%`;
+      drawImageCanvas();
+    });
+    document.getElementById("img-contrast").addEventListener("input", e => {
+      imgContrast = Number(e.target.value);
+      document.getElementById("img-contrast-val").textContent = `${imgContrast}%`;
+      drawImageCanvas();
+    });
+    document.getElementById("img-sharp-toggle").addEventListener("change", e => {
+      imgSharpEnabled = e.target.checked;
+      drawImageCanvas();
+    });
+    document.getElementById("img-bw-scan-toggle").addEventListener("change", e => {
+      imgBwScanEnabled = e.target.checked;
+      drawImageCanvas();
+      showToast(imgBwScanEnabled ? "흑백 스캔 모드가 적용되었습니다." : "흑백 스캔 모드가 해제되었습니다.");
+    });
+    ["top", "bottom", "left", "right"].forEach(k => {
+      document.getElementById(`crop-${k}`).addEventListener("input", e => {
+        imgCrop[k] = Number(e.target.value);
+        document.getElementById(`crop-${k}-val`).textContent = `${imgCrop[k]}%`;
+        drawImageCanvas();
+      });
+    });
+    document.getElementById("btn-img-reset-edit").addEventListener("click", () => {
+      imgBrightness = 125;
+      imgContrast = 135;
+      imgSharpEnabled = true;
+      imgBwScanEnabled = false;
+      imgCrop = { top: 0, bottom: 0, left: 0, right: 0 };
+      imgCropEnabled = false;
+      syncImageEditUI();
+      drawImageCanvas();
+      showToast("자동 밝기·선명화 기본값으로 복원되었습니다.");
+    });
 
     document.getElementById("btn-rotate-left").addEventListener("click", () => {
       imgRotation = (imgRotation - 90 + 360) % 360;
@@ -1195,6 +1455,9 @@
     });
     document.getElementById("btn-crop-toggle").addEventListener("click", () => {
       imgCropEnabled = !imgCropEnabled;
+      if (imgCropEnabled) imgCrop = { top: 10, bottom: 10, left: 10, right: 10 };
+      else imgCrop = { top: 0, bottom: 0, left: 0, right: 0 };
+      syncImageEditUI();
       drawImageCanvas();
       showToast(imgCropEnabled ? "여백 10% 크롭 적용됨" : "원본 비율로 복원됨");
     });
@@ -1442,6 +1705,7 @@
           result.hasDiagram ||
           (result.questionText && result.questionText.includes("[그림 있음]"))
         );
+        document.getElementById("field-has-diagram").value = hasDiagram ? "true" : "false";
         if (hasDiagram && currentImageDataUrl) {
           const includeImgCb = document.getElementById("exam-include-images");
           if (includeImgCb) includeImgCb.checked = true;
@@ -1450,8 +1714,8 @@
         } else {
           updateLiveMathPreview();
           showToast(includeSolution
-            ? `AI 자동 보정·분류·풀이 초안이 채워졌습니다. (${usedModel})`
-            : `AI 자동 스캔·보정이 완료되었습니다. (${usedModel})`);
+            ? `AI 자동 보정·분류·풀이 초안이 채워졌습니다. (${usedModel}) (그림 없음: 기본 숨김)`
+            : `AI 자동 스캔·보정이 완료되었습니다. (${usedModel}) (그림 없음: 기본 숨김)`);
         }
       } catch (err) {
         console.error(err);
@@ -1466,6 +1730,7 @@
     function resetForm() {
       document.getElementById("question-form").reset();
       document.getElementById("field-id").value = "";
+      document.getElementById("field-has-diagram").value = "false";
       document.getElementById("register-heading").textContent = "문제 등록";
       currentImageObj = null;
       currentImageDataUrl = "";
@@ -1491,6 +1756,7 @@
       document.getElementById("field-memo").value = it.wrongMemo || "";
       document.getElementById("field-solution").value = it.solution || "";
       currentImageDataUrl = it.imageUrl || "";
+      document.getElementById("field-has-diagram").value = it.showImage ? "true" : "false";
       if (currentImageDataUrl) {
         const img = new Image();
         img.onload = () => {
@@ -1526,6 +1792,7 @@
         wrongReasonTag: document.getElementById("field-reason").value,
         wrongMemo: document.getElementById("field-memo").value.trim(),
         imageUrl: currentImageDataUrl,
+        showImage: document.getElementById("field-has-diagram").value === "true",
         points: Number(document.getElementById("field-points").value) || 3,
         reviewed: false,
         createdAt: new Date().toISOString()
@@ -1563,17 +1830,26 @@
            </div>`
         : "";
 
-      const imgHtml = includeImages && it.imageUrl
+      const shouldShowImg = includeImages && it.imageUrl && it.showImage !== false;
+      const imgHtml = shouldShowImg
         ? `<div class="mt-2 border border-zinc-200 p-1 bg-white relative group">
              <img src="${escapeHtml(it.imageUrl)}" alt="문제 이미지" class="max-w-full h-auto mx-auto" onerror="this.parentElement.innerHTML='<p class=\\\'text-[8pt] text-zinc-400 text-center py-2\\\'>이미지를 불러올 수 없습니다.</p>'" />
+             <button type="button" data-exam-toggle-img="${it.id}" class="no-print absolute top-1.5 right-14 px-1.5 py-0.5 text-[10px] exam-sans font-medium bg-white/95 text-zinc-700 border border-zinc-300 rounded shadow-sm hover:bg-zinc-100">
+               숨기기
+             </button>
              <button type="button" data-exam-remove-img="${it.id}" class="no-print absolute top-1.5 right-1.5 px-1.5 py-0.5 text-[10px] exam-sans font-medium bg-white/95 text-rose-600 border border-rose-200 rounded shadow-sm hover:bg-rose-50">
-               사진 제거
+               제거
              </button>
            </div>`
         : "";
 
       const attachImgBtnHtml = `
-        <div class="no-print mt-2">
+        <div class="no-print mt-2 flex flex-wrap items-center gap-1.5">
+          ${it.imageUrl && it.showImage === false ? `
+            <button type="button" data-exam-toggle-img="${it.id}" class="inline-flex items-center gap-1 px-2.5 py-1 text-[10.5px] exam-sans font-medium rounded-md border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition-colors">
+              <span>그림 표시하기</span>
+            </button>
+          ` : ""}
           <button type="button" data-exam-attach-img="${it.id}" class="inline-flex items-center gap-1 px-2.5 py-1 text-[10.5px] exam-sans font-medium rounded-md border border-zinc-300 bg-zinc-50 text-zinc-700 hover:bg-zinc-100 hover:text-zinc-900 transition-colors">
             <span>${it.imageUrl ? "원본 사진 변경" : "원본 사진 첨부"}</span>
           </button>
@@ -1590,9 +1866,10 @@
               ${(() => {
                 const lx = (it.latex || "").trim();
                 if (!lx) return "";
-                const qText = (it.questionText || "").replace(/\s+/g, "");
-                const normLx = lx.replace(/\s+/g, "");
-                if (qText.includes(normLx)) return "";
+                const qRaw = (it.questionText || "");
+                // 문제 본문에 이미 수식($...$)이 포함되어 있거나, 핵심 수식 문자열이 본문과 겹치면 아래에 중복 출력하지 않음
+                const clean = s => s.replace(/\s+/g, "").replace(/\$/g, "").replace(/\\displaystyle/g, "").replace(/\\limits/g, "").replace(/\\dfrac/g, "\\frac");
+                if (qRaw.includes("$") || clean(qRaw).includes(clean(lx))) return "";
                 return `<div class="my-2 text-center">$$${escapeHtml(lx)}$$</div>`;
               })()}
               ${imgHtml}
@@ -1805,6 +2082,19 @@
         });
       });
 
+      // 시험지 내 개별 문제 원본 사진 표시/숨기기 토글 이벤트
+      container.querySelectorAll("[data-exam-toggle-img]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const itemId = btn.dataset.examToggleImg;
+          const target = items.find(x => x.id === itemId);
+          if (target) {
+            target.showImage = target.showImage === false ? true : false;
+            saveItems();
+            renderExamPreview();
+          }
+        });
+      });
+
       // 시험지 내 개별 문제 원본 사진 제거 버튼 이벤트
       container.querySelectorAll("[data-exam-remove-img]").forEach(btn => {
         btn.addEventListener("click", () => {
@@ -1829,6 +2119,66 @@
       window.print();
     });
 
+    document.getElementById("btn-download-pdf").addEventListener("click", async () => {
+      const container = document.getElementById("exam-preview-container");
+      const pages = container.querySelectorAll(".exam-page");
+      if (!pages.length) {
+        showToast("먼저 오답 보관함에서 출력할 문제를 선택해주세요.");
+        return;
+      }
+      if (typeof window.html2pdf !== "function") {
+        showToast("PDF 변환 도구를 불러오지 못했습니다. 인쇄 창 열기를 이용해주세요.");
+        window.print();
+        return;
+      }
+
+      const btn = document.getElementById("btn-download-pdf");
+      const spinner = document.getElementById("pdf-btn-spinner");
+      btn.disabled = true;
+      spinner.classList.remove("hidden");
+      showToast("PDF 파일을 생성 중입니다. 잠시만 기다려주세요...");
+
+      // 인쇄용 숨김 버튼 잠시 숨기기
+      const noPrintEls = container.querySelectorAll(".no-print");
+      noPrintEls.forEach(el => { el.style.display = "none"; });
+
+      try {
+        const title = (document.getElementById("exam-title").value.trim() || "오답시험지").replace(/[\\/:*?"<>|]/g, "_");
+        const opt = {
+          margin: 0,
+          filename: `${title}.pdf`,
+          image: { type: "jpeg", quality: 0.96 },
+          html2canvas: { scale: 2, useCORS: true, logging: false, backgroundColor: "#ffffff" },
+          jsPDF: { unit: "mm", format: "a4", orientation: "portrait" },
+          pagebreak: { mode: ["css", "legacy"] }
+        };
+        await window.html2pdf().set(opt).from(container).save();
+        const addRoundCb = document.getElementById("exam-add-round");
+        if (addRoundCb && addRoundCb.checked) {
+          let added = 0;
+          items.forEach(it => {
+            if (selectedIds.has(it.id)) {
+              const cur = typeof it.reviewCount === "number" ? it.reviewCount : (it.reviewed ? 1 : 0);
+              it.reviewCount = cur + 1;
+              it.reviewed = true;
+              added += 1;
+            }
+          });
+          saveItems();
+          showToast(`PDF 저장 완료! 선택된 ${added}개 문제에 회독 +1회가 추가되었습니다.`);
+        } else {
+          showToast("PDF 파일 저장이 완료되었습니다!");
+        }
+      } catch (err) {
+        console.error(err);
+        showToast("PDF 저장 중 오류가 발생했습니다. 인쇄 창 열기를 시도해주세요.");
+      } finally {
+        noPrintEls.forEach(el => { el.style.display = ""; });
+        btn.disabled = false;
+        spinner.classList.add("hidden");
+      }
+    });
+
     // =========================================================================
     // 9. 데이터/설정 탭
     // =========================================================================
@@ -1847,14 +2197,26 @@
     });
 
     document.getElementById("btn-export-json").addEventListener("click", () => {
-      const blob = new Blob([JSON.stringify(items, null, 2)], { type: "application/json" });
+      const keepEssentialImages = document.getElementById("export-include-essential-images").checked;
+      let includedImgCount = 0;
+      const exportData = items.map(it => {
+        const isEssential = Boolean(it.imageUrl && it.showImage !== false);
+        if (keepEssentialImages && isEssential) {
+          includedImgCount += 1;
+          return { ...it };
+        }
+        return { ...it, imageUrl: "" };
+      });
+      const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: "application/json" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
       a.download = `오답노트_백업_${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
       URL.revokeObjectURL(url);
-      showToast("JSON 백업 파일을 다운로드했습니다.");
+      showToast(keepEssentialImages
+        ? `백업 완료! (필수 사진 ${includedImgCount}장 포함)`
+        : "백업 완료! (텍스트 위주, 사진 제외)");
     });
 
     document.getElementById("btn-restore-samples").addEventListener("click", () => {
